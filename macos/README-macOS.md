@@ -1,5 +1,10 @@
 # macOS support (unofficial)
 
+> **Compatibility: Bambu Studio 2.8.x only.** This has only been verified with Bambu Studio 2.8.x on macOS.
+> Newer versions are not supported: with **02.09.02.62**, clicking Print shows
+> "Unknown C++ exception" and nothing reaches the bridge. Install Bambu Studio 2.8.x before using these scripts,
+> and turn off automatic updates so it does not move to a newer version.
+
 Upstream installs only on Windows and Linux. These files cover the gaps on macOS.
 They live in `macos/` and change nothing in the upstream scripts.
 
@@ -52,7 +57,7 @@ printer, set `U1_MAC` (default: the author's U1). A DHCP reservation on your rou
 
 ## Status and known issues
 
-- Observed on macOS: Bambu Studio **02.09.02.62** shows "Unknown C++ exception" when you click Print
+- Observed on macOS (this is why only 2.8.x is supported): Bambu Studio **02.09.02.62** shows "Unknown C++ exception" when you click Print
   (nothing reaches the bridge), while **2.8** prints through the bridge. Export G-code works on both.
 - `install-macos.sh` and the launchd agent (same plist, hand-filled) were used in that setup; `install-launchd.sh` itself was tested for plist rendering only (paths with spaces and `&`, error cases), not yet on a Mac. `find-u1.sh --dry-run` was verified
   (it located the printer by MAC after its IP changed); applying it for real has not been exercised yet.
