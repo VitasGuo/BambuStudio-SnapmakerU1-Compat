@@ -9,7 +9,8 @@ They live in `macos/` and change nothing in the upstream scripts.
 |------|---------|
 | `install-macos.sh` | Copies the Snapmaker U1 profiles into `~/Library/Application Support/BambuStudio/system` and sets `print_host` / `host_type` on your Snapmaker printer presets. No `sudo`, does not touch `/Applications/BambuStudio.app`. `--dry-run` previews. |
 | `find-u1.sh` | Finds the U1 again when its IP changes (matches its MAC address), updates `bridge_config.json` and restarts the bridge. Does nothing if the printer still answers. `--dry-run` previews. |
-| `com.bambustudio.bridge.plist.template` | launchd agent template: starts the bridge at login and restarts it if it crashes. |
+| `install-launchd.sh` | Installs, checks or removes the bridge as a launchd agent that starts at login and restarts on crash. |
+| `com.bambustudio.bridge.plist.template` | Template the script fills in. |
 
 ## Install
 
@@ -21,17 +22,20 @@ They live in `macos/` and change nothing in the upstream scripts.
 3. Open Bambu Studio and add **Snapmaker U1** (Add/Remove printers). Quit it and run the script
    again so the new preset gets `print_host` patched. Presets that inherit from the system U1
    preset already pick it up.
-4. Start the bridge at login. Fill in the template and load it:
+4. Start the bridge at login (and restart it if it crashes):
 
    ```bash
-   BRIDGE_DIR="$HOME/.local/share/BambuStudio-Bridge/bridge"
-   NODE="$(command -v node)"        # with nvm, use its full path; launchd has a minimal PATH
-   mkdir -p ~/Library/LaunchAgents ~/.config/BambuStudio-Bridge
-   sed -e "s|__NODE__|$NODE|" -e "s|__BRIDGE_DIR__|$BRIDGE_DIR|" -e "s|__HOME__|$HOME|g" \
-     macos/com.bambustudio.bridge.plist.template > ~/Library/LaunchAgents/com.bambustudio.bridge.plist
-   launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.bambustudio.bridge.plist
-   launchctl print gui/$(id -u)/com.bambustudio.bridge | grep -E "state|pid"
+   macos/install-launchd.sh               # install and start
+   macos/install-launchd.sh --status      # check
+   macos/install-launchd.sh --uninstall   # stop and remove (keeps config and logs)
    ```
+
+   It finds `node` (>= 18) and the bridge folder itself; override with `--node PATH` and
+   `--bridge-dir DIR`. It runs as you (never with sudo), refuses to start if port 13628 is already
+   taken, and waits until the bridge is listening. The agent starts at **login**, not at boot. With nvm the
+   node path is pinned to that version, so rerun the script if you remove it.
+   `--print-plist` shows the generated plist without installing anything. The template
+   (`com.bambustudio.bridge.plist.template`) can also be filled in by hand.
 
 Do not run `install.sh` on macOS, and never with `sudo`: it creates root-owned files under
 `~/.config`, which makes the bridge crash on start.
@@ -50,7 +54,7 @@ printer, set `U1_MAC` (default: the author's U1). A DHCP reservation on your rou
 
 - Observed on macOS: Bambu Studio **02.09.02.62** shows "Unknown C++ exception" when you click Print
   (nothing reaches the bridge), while **2.8** prints through the bridge. Export G-code works on both.
-- `install-macos.sh` and the launchd agent were used in that setup. `find-u1.sh --dry-run` was verified
+- `install-macos.sh` and the launchd agent (same plist, hand-filled) were used in that setup; `install-launchd.sh` itself was tested for plist rendering only (paths with spaces and `&`, error cases), not yet on a Mac. `find-u1.sh --dry-run` was verified
   (it located the printer by MAC after its IP changed); applying it for real has not been exercised yet.
 - This bridge does not ship the Fluidd front end, so the bridge page at `http://127.0.0.1:13628` has no
   file-upload page; upload through the printer's own web page or `POST /api/files/local`.
