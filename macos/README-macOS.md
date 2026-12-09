@@ -12,7 +12,7 @@ They live in `macos/` and change nothing in the upstream scripts.
 
 | File | Purpose |
 |------|---------|
-| `install-macos.sh` | Copies the Snapmaker U1 profiles into `~/Library/Application Support/BambuStudio/system` and sets `print_host` / `host_type` on your Snapmaker printer presets. No `sudo`, does not touch `/Applications/BambuStudio.app`. `--dry-run` previews. |
+| `install-macos.sh` | Installs the Snapmaker U1 profiles into the app's `Contents/Resources/profiles` (as upstream does), backing up the built-in Snapmaker A-series profiles first, and sets `print_host` / `host_type` on existing Snapmaker presets. Never uses `sudo`. `--dry-run` previews; `--user-dir` copies into the user data folder instead (does not touch the app, but Bambu Studio may keep showing only its built-in Snapmaker printers). |
 | `find-u1.sh` | Finds the U1 again when its IP changes (matches its MAC address), updates `bridge_config.json` and restarts the bridge. Does nothing if the printer still answers. `--dry-run` previews. |
 | `install-launchd.sh` | Installs, checks or removes the bridge as a launchd agent that starts at login and restarts on crash. |
 | `com.bambustudio.bridge.plist.template` | Template the script fills in. |
@@ -23,7 +23,7 @@ They live in `macos/` and change nothing in the upstream scripts.
    for example `~/.local/share/BambuStudio-Bridge/bridge`, then run `npm install` there.
    Use the public registry if your npm is pointed at a private one:
    `npm install --registry=https://registry.npmjs.org/ --userconfig=/dev/null`
-2. Quit Bambu Studio, then run `macos/install-macos.sh` (try `--dry-run` first).
+2. Quit Bambu Studio, then run `macos/install-macos.sh` (try `--dry-run` first). If macOS refuses to let the script write into the app, allow your terminal under System Settings > Privacy & Security > App Management and run it again; the script prints the exact steps. The built-in Snapmaker profiles (A-series) are replaced by the U1 ones; a backup is kept in `~/Library/Application Support/BambuStudio/backup-profiles-*`.
 3. Open Bambu Studio and add **Snapmaker U1** (Add/Remove printers). Quit it and run the script
    again so the new preset gets `print_host` patched. Presets that inherit from the system U1
    preset already pick it up.
@@ -63,4 +63,5 @@ printer, set `U1_MAC` (default: the author's U1). A DHCP reservation on your rou
   (it located the printer by MAC after its IP changed); applying it for real has not been exercised yet.
 - This bridge does not ship the Fluidd front end, so the bridge page at `http://127.0.0.1:13628` has no
   file-upload page; upload through the printer's own web page or `POST /api/files/local`.
-- A Bambu Studio update may overwrite the profiles; rerun `install-macos.sh` afterwards.
+- A Bambu Studio update overwrites the profiles inside the app; rerun `install-macos.sh` afterwards.
+- Earlier versions of `install-macos.sh` copied only into the user data folder (`system/`). On a fresh machine Bambu Studio then listed only its built-in Snapmaker printers (A250) and not the U1, because it prefers the vendor files inside the app. The script now installs into the app, like upstream. The app-install mode has been tested in a sandbox (fake app and data folders) but not yet on a real Bambu Studio 2.8.x install.
