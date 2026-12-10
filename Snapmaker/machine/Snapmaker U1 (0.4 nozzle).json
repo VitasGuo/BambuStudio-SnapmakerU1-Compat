@@ -13,6 +13,26 @@
     "nozzle_diameter": [
         "0.4"
     ],
+    "extruder_max_nozzle_count": [
+        "4"
+    ],
+    "printer_extruder_id": [
+        "1",
+        "1",
+        "1",
+        "1"
+    ],
+    "printer_extruder_variant": [
+        "Direct Drive Standard",
+        "Direct Drive Standard",
+        "Direct Drive Standard",
+        "Direct Drive Standard"
+    ],
+    "extruder_variant_list": [
+        "Direct Drive Standard"
+    ],
+    "handle_hotend_as_extruder": "1",
+    "enable_pre_heating": "1",
     "bed_exclude_area": [
         "0x0"
     ],

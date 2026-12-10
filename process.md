@@ -3,7 +3,7 @@
 ## 项目目标
 将 Snapmaker U1 3D 打印机配置集成到 BambuStudio 中，实现切片功能 + 原生级设备控制体验
 
-## 当前版本: v5.48.0 (2026-10-08)
+## 当前版本: v5.49.0 (2026-12-10)
 
 ---
 
@@ -47,11 +47,66 @@
 1. **设备面板直接打印 BambuStudio gcode**：闭源触摸屏固件检查 `;TYPE:` 层标记（BambuStudio 用 `; FEATURE:`），提示"未识别的gcode类型"。可通过 AI Lab G-code 转换功能解决，或通过 WebUI 打印。见 traps.md #103
 2. **旧 gcode 无层进度**：`layer_change_gcode` 修复只影响新切片的 gcode，旧文件需重新切片。见 traps.md #105
 
+### 🔬 混色/渐变色打印兼容研究（2026-12-10，研究完成待实施）
+
+**背景**：Bambu Studio 2.5.3+ 新增混色打印（Color Mixing，又称叠色），2.7.1+ 新增渐变颜色曲线；本机 BambuStudio v2.9.2.65 已内置。评估与 U1 兼容包的兼容性。
+
+**原理（BambuStudio master 源码级确认）**：混色 = 子层叠色（非物理混合、非混色热端）——`ToolOrdering::resolve_mixed_filaments` 将含混色耗材的层按比例拆成 2-3 个子层，每子层用不同基础色打印，视觉混出新色调；渐变 = 双色沿 Z 连续变比例（支持曲线控制点/Per-part）。关键实现：
+- 切分开关 `enable_mixed_color_sublayer`（PrintConfig.cpp:7204，process 级、Quality 类别、comSimple 可见、**默认 false**，关闭时走整层交替 Deficit Round-Robin 备选）
+- 混色耗材为项目级虚拟槽：`filament_is_mixed` / `filament_mixed_components` / `filament_mixed_sublayer_ratios` / `filament_mixed_gradient`(+range/curve/per_part)，由混色对话框管理
+- gcode 生成（GCode.cpp:5927-5954）：子层 = 普通 `set_extruder`（T 命令）+ 流量按 `sub_h/lh` 缩放 + Z 按 `print_z - lh + cumulative + sub_h` 抬升——**无 Bambu 专有命令、无 AMS 依赖**（M624/M625 仅 BBL 机）；首层不拆分保附着力（ToolOrdering.cpp:3316）；子层高度无下限钳制
+- UI 门控（Plater.cpp:8592）：`can_mix = (num_physical >= 2)`——**无机型白名单**，U1 自定义 profile 直接可用
+- 色彩预测：`resources/filament_mixing/standard_color_recipes.json`（CMYW/CMYKW 实测 Lab 色库 + FilamentMixer 四次多项式回归）
+
+**兼容性结论：✅ 可行**
+1. gcode 无新命令依赖：T 切换 + 流量缩放，Bridge `SET_PRINT_EXTRUDER_MAP` 既有链路直接复用；patchGcodeLayout 按 CONFIG_BLOCK 键透传，新增键（`filament_is_mixed` 等）自动兼容
+2. 映射对话框（v5.48.0）：mixed 虚拟槽不实际挤出 → `filament_used_mm=0` → `mapRowIdx` 自动过滤，只显示基础色映射行（天然适配）
+3. U1 硬件：4 头 ≥ 双色/三色混色需求 ✓；双色渐变完美适配；CMYKW 五色调色受 4 头限制（CMYK 四色子集可行，官方色库有 CMYW 模式）
+4. 层高：官方推荐 0.4 喷嘴用 0.20/0.24mm 层高（U1 预设已有）；双色 50/50 子层 0.10-0.12mm ✓，三色 ~0.067mm 偏薄（低于 U1 0.08 最小推荐）→ 以双色为主
+
+**开发计划（v5.49.0，待用户确认后实施）**：
+1. **切片验证**（无代码改动）：U1 profile 切双色渐变/三色混色样本 gcode，检查子层 Z 序列/T 命令/流量缩放/CONFIG_BLOCK 新键 + Moonraker 元数据 used_mm 分布
+2. **预设适配**：U1 process 预设加 `"enable_mixed_color_sublayer": "1"`（无混色耗材时零影响，安全默认开启）；文档给 4 色调色耗材组合推荐
+3. **Bridge 验证**（预期小改）：确认框 mixed 槽过滤实测 + 基础色 CIEDE2000 自动匹配；单元测试补 mixed 元数据用例
+4. **实机验证**：双色渐变件实打（每层 2 次 T 切换的固件响应/子层表面质量），踩坑记录
+5. **发布**：v5.49.0 + 中英文档混色章节（原理/推荐玩法/层高建议/4 色调色指南）
+
+**风险**：① U1 高频 toolchange（每层 2-3 次 vs 传统 1 次）固件行为未实测；② 三色/渐变极端比例子层过薄影响质量；③ Bambu 色库基于 PLA Palette，Snapmaker 耗材调色需手动微调比例
+
+**OrcaSlicer 对比样本分析（2026-12-10，立方体_PLA_13m9s-混色-snapmakerorca.gcode，预估 13m9s vs Bambu 版 42m10s）**：
+1. **不是同类混色**：Orca 版无 `filament_is_mixed` 等混色元数据、无子层（SUB-Z 检查 0）、T 命令仅 4 个（5 色槽按区域/对象连续打印，4 次切换）vs Bambu 版混色整层交替 133 次切换——预估差 3 倍主要来自切换次数与等温策略，非切片器效率
+2. **官方 Orca U1 配置的 toolchange 温度策略（20261003 脚本版）**：**不降温旧头**（无 M104 S70），全头保持打印温度，`M109 S{temperature[next_extruder]} T{next}` 等温近乎零等待；by object 模式 Z 抬到 max_print_height；PVA 限速 3000；initial_extruder 不重复推料——**这就是 U1 生态"预热打印头"的现实答案：靠保持温度而非预热**
+3. **⚠️ 我们的 BambuStudio 配置落后官方**：`fdm_machine_common.json` 的 `change_filament_gcode`（M104 S70 显式降温旧头）是简化/旧版，与官方 Orca 20261003 脚本版不一致——M104 S70 是 Bambu 版混色 133 次切换预估膨胀到 42 分钟的主因（每次切回等 70→220 温升）
+4. 官方启动序列也更完善：`WAIT_CHAMBER_TEMP TIMEOUT=180`、`curr_bed_type` 三分支调平（High Temp/Graphic/默认 Z_OFFSET）、深度清洁分阶段温度（target-60/-90）、预挤出后降温推料——均可移植
+5. **结论/行动**：v5.49.0 新增独立改动项——把 Snapmaker 官方 Orca 20261003 版 `change_filament_gcode`（脚本版）+ 启动序列增强移植到我们的 BambuStudio profile，预计显著压缩混色多色打印的 toolchange 等温开销（预估时间回归合理）；顺带解决 42m10s 预估偏乐观问题
+
+**根因确认：U1 被 BambuStudio 识别为单挤出机（2026-12-10 用户假设证实）**：
+- 我们的 `Snapmaker U1 (0.4 nozzle).json` 的 `nozzle_diameter: ["0.4"]` **单值** → BambuStudio 视为"单喷嘴+多虚拟耗材"（AMS 模型）→ toolchange 按"换料"模拟（M104 S70 降温 + M109 等温全部计入预估）
+- 官方 Orca U1 配置（`C:\Program Files\Snapmaker_Orca\resources\profiles\Snapmaker\machine\Snapmaker U1 (0.4 nozzle).json`）：`nozzle_diameter: ["0.4","0.4","0.4","0.4"]` **4 值** = 4 物理挤出机，per-extruder 参数全 4 项数组（retraction_length/z_hop/wipe/retract_length_toolchange/min-max_layer_height），且 `tool_change_temprature_wait: "0"`（切换不等温——头全程保温）
+- Bambu 体系多挤出机实证（`BBL/machine/Bambu Lab H2C 0.4 nozzle.json`）：`nozzle_diameter: ["0.4","0.4"]` 2 值数组即双物理挤出机，配套 Bambu 2.9 专有键（`master_extruder_id`/`printer_extruder_id`/`extruder_max_nozzle_count`/`extruder_variant_list`/`deretract_speed_extruder_change`）
+- **v5.49.0 核心改造方案**：① U1 machine profile `nozzle_diameter` 改 4 值 + per-extruder 参数对齐官方 Orca 全套 4 项数组；② 移植官方 20261003 `change_filament_gcode`/`machine_start_gcode`（分阶段温度 + 不降温策略）；③ Bambu 2.9 专有挤出机键按 H2C 方式补齐。影响面：耗材从"虚拟槽→物理头映射"变为"1:1 物理绑定"（混色/多色 >4 槽时仍需映射，确认框逻辑保留但默认路径简化）；`tool_change_temprature_wait` 键 BambuStudio 是否识别需实测
+- **⚠️ 2026-12-10 最小改动尝试失败（traps.md #165）**：仅改 `nozzle_diameter` 为 4 值 → BambuStudio 启动闪退。Bambu 2.9 分层喷嘴架构要求多挤出机配置带全套配套键（H2C 模板：`extruder_variant_list`/`printer_extruder_id`/`master_extruder_id`/`extruder_max_nozzle_count` 等），Orca 式"数组多值即多挤出机"在 Bambu 分支不成立。已回滚源文件；重做须以 H2C 变体 JSON 为模板抄全结构 + 先做启动冒烟测试
+- **Bambu 2.9 两套多头模型（H2C/H3C 实证）+ 三次尝试（2026-12-10）**：① H2C 双头式 = `nozzle_diameter` 数组多值 + 挤出机组架构键；② H3C 9 头式 = 单值 nozzle_diameter + `extruder_max_nozzle_count`（喷嘴架）+ `handle_hotend_as_extruder`。伪装 H3C 机型不可行（printer_model 决定 is_BBL_Printer 分支），但借用架构键可以。第 2 次尝试（H2C 式）仍闪退——`0xc0000005` 空指针，三次同偏移 `0x17b87d2`，数组多值路径在非 BBL 机器有确定性崩溃点。**第 3 次尝试（H3C 式）成功**：单值 nozzle_diameter + `extruder_max_nozzle_count: ["4"]` + `printer_extruder_id: [1,1,1,1]` + `extruder_variant_list` + `handle_hotend_as_extruder: "1"` + `enable_pre_heating: "1"` → **BambuStudio 正常启动，4 头识别成功**，与 U1 Bridge 虚拟槽映射模型同构
+- **4 头模式混色切片验证（2026-12-10 用户样本）**：5 虚拟槽（白/黄/红/蓝 + 混色#FFFF5A）+ `filament_is_mixed=0,0,0,0,1` ✓ H3C 模式下混色功能正常。擦料塔对比：开 46m10s / 关 26m16s——多 ~20 分钟，U1 四头独立无需擦料塔。剩余 26m16s vs Orca 13m9s 差距 = 133 次 toolchange 的 M109 等温模拟（旧版 M104 S70 降温 change_filament_gcode 仍生效）
+- **第三轮切片验证通过（2026-12-10 用户样本，H3C 架构 + 关塔 + 新版 toolchange 全部生效）**：
+  1. **常规混色 25m45s**（`filament_is_mixed=0,0,1`，子层关）：`M104 S70` 降温行 **0 次**（新版 change_filament_gcode 生效 ✓），133 次 toolchange，关塔 ✓。vs 上一版 26m16s 仅省 31s——M109 等温模拟在待用头保温下本就近零，25m 主体是 133 次切换的物理开销（Z 抬+移动+PREEXTRUDE）+ 本体打印；已优于 Orca 对等机制（54m 开塔，扣塔 ≈28m）
+  2. **渐变混色 49m49s**（`enable_mixed_color_sublayer=1` + `filament_mixed_gradient=0,0,1` ✓）：**子层机制完整工作**——267 次 toolchange（133 层 × 2 子层），与源码分析预期一致。多出的 24m 为子层模式固有成本：每层走两遍模型截面路径（运动时间×2）+ 切换翻倍，无配置优化空间（Bambu AMS 机同理）。**渐变/叠色效果由此版产生**；25m 版是逐层交替条纹
+  3. **待办**：① 实机打印验证（先打 25m 常规版测 133 次 toolchange 固件稳定性，再打渐变版验子层表面质量）；② 高频 PREEXTRUDE（267 次）为简化版 change_filament_gcode 每次执行——官方脚本有初始头跳过条件，后续可加 `{if}` 条件小优化；③ v5.49.0 版本化打包：H3C 架构 + enable_prime_tower=0 + 新 toolchange 属重大变更，README/process/traps 文档（中英）需同步更新
+
+**用户样本 gcode 实证分析（2026-12-10，立方体_PLA_42m10s-混色gcode.gcode，3 槽：白#FFFFFF + 蓝#0000FF + 混色#5382FF=白蓝50/50）**：
+1. **混色元数据与源码分析完全吻合**：`filament_is_mixed = 0,0,1`（槽 3 为混色）、`filament_mixed_components = ;;1,2`、`filament_mixed_sublayer_ratios = ;;0.5000,0.5000`；gcode 打印体 T 命令只在 0/1 间切换（混色槽解析为基础色）✓
+2. **`enable_mixed_color_sublayer = 0`**：样本切片未开子层 → 走整层交替（135 层 133 次 toolchange 白蓝逐层交替）→ 出的是横向条纹不是叠色混色；要出混色/渐变效果必须开子层（印证预设适配必要性）
+3. **预热打印头功能拆解（用户问题）**：Bambu Studio 的"预热"无独立切片器 gcode 功能（本地 zh_CN 语言包仅"Heatbed preheating"/"Preheat temperature delta"两条字符串）；`filament_preheat_temperature_delta`（值 50，来自 Snapmaker 官方配置）**只被 GCodeProcessor 时间估算模拟消费**（模拟固件在空闲块 pre-cool/pre-heat 待用头），不生成 gcode——真正的过程预热靠固件（Bambu H2C 双头机为固件实现）
+4. **U1 现有预热体系**（均在 profile，兼容工作）：启动序列 `SM_PRINT_EXTRUDER_PREHEAT EXTRUDER=1/2/3 TEMP=140` 全头预热待命 + toolchange 序列（change_filament_gcode）`M104 S70 T{prev}` 降旧头 → `M109 S220 T{next}` 阻塞等温 → `T{n}` → `SM_PRINT_PREEXTRUDE_FILAMENT` 推料
+5. **⚠️ 预估偏乐观风险**：时间估算模拟假设待用头保温在 target−50=170°C，而实际 gcode 把待用头显式降到 70°C——若 U1 固件无自动保温，每次 toolchange 的 M109 需等 70→220 温升（估 30-60s），133 次切换实际时间可能显著超过预估 42m10s，**需实机验证**
+6. **确认框适配新证据**：gcode 尾部无 `filament_used_mm`（BambuStudio 不写入 gcode）→ 确认框走"回退显示全部有 type 槽"路径 → **混色虚拟槽会多显示一行**（gcode 实际不用）→ v5.49.0 应改用 `filament_is_mixed` 元数据过滤虚拟槽（比 used_mm 筛选更可靠的判定，两者互补）
+
 ### 📝 下一步
-1. 用户外网实测 v5.47.0 网络优化效果（重点确认设备面板刷新流畅度——keep-alive 是"卡"的主修复项）
-2. 对齐 OrcaSlicer 挤出头取出/放回功能（server.js 中无相关代码，未开始）
-3. 优化 knowledge.md 按技能按需注入（当前全量 1254 行，每次 AI 调用消耗约 4000-6000 tokens）
-4. 扩充单元测试覆盖面（当前覆盖 patchGcode/convertGcode/isLocalRequest 纯函数，可扩展至 CIEDE2000 颜色匹配、extractGcodeStats 等）
+1. 实施 v5.49.0 混色/渐变色支持（见上方研究结论与开发计划）
+2. 用户外网实测 v5.47.0 网络优化效果（重点确认设备面板刷新流畅度——keep-alive 是"卡"的主修复项）
+3. 对齐 OrcaSlicer 挤出头取出/放回功能（server.js 中无相关代码，未开始）
+4. 优化 knowledge.md 按技能按需注入（当前全量 1254 行，每次 AI 调用消耗约 4000-6000 tokens）
+5. 扩充单元测试覆盖面（当前覆盖 patchGcode/convertGcode/isLocalRequest 纯函数，可扩展至 CIEDE2000 颜色匹配、extractGcodeStats 等）
 
 ### 🔍 代码审查待改进项（v5.37.2 审查后剩余）
 | # | 问题 | 重要性 | 必要性 | 说明 |
@@ -66,6 +121,21 @@
 ---
 
 ## 版本历史
+
+### v5.49.0 (2026-12-10) — 混色/渐变打印支持 + 4 喷嘴架位架构（H3C 式）+ 官方 toolchange 温度策略
+
+**背景**：BambuStudio 2.5.3+ 新增混色打印（子层叠色原理，非物理混合、无 AMS/机型门控——UI 判定仅 `num_physical≥2`），2.7.1+ 渐变曲线。U1 四头机天然适配。详见"当前状态"研究记录（三轮 gcode 实证 + 源码分析）。
+
+**改动**：
+1. **4 喷嘴架位架构**（`Snapmaker U1 (0.4 nozzle).json`）：采用 H3C 式多头声明——`nozzle_diameter` 保持单值（数组多值会闪退，traps.md #165）+ `extruder_max_nozzle_count: ["4"]` + `printer_extruder_id: [1,1,1,1]` + `extruder_variant_list` + `handle_hotend_as_extruder: "1"` + `enable_pre_heating: "1"`——BambuStudio 正确识别 U1 为 4 喷嘴机，与 Bridge 虚拟槽映射模型同构
+2. **toolchange 官方温度策略**（`fdm_machine_common.json` change_filament_gcode，Bambu 兼容语法重写，traps.md #166）：删除 `M104 S70 T{previous_extruder}` 降温行——四头全程保温、切换零等温，对齐 Snapmaker 官方 Orca 行为
+3. **擦料塔默认保持开启**（与 Orca U1 官方一致，用户决策 2026-12-10）：U1 四头独立实际无需塔（关闭省 ~20 分钟），README 记录此优化选项
+4. **版本号** 12 处统一 v5.49.0（package.json/server.js/install.ps1/reinstall.ps1/uninstall.ps1/webui.html×4）
+5. **README.md**：新增混色/渐变功能说明 + "Bambu Studio 相对 OrcaSlicer 的局限"章节（子层 2× 时间成本/渐变仅双色/脚本引擎不兼容/擦料塔/多喷嘴配置闪退坑）+ 版本历史
+
+**验证**（用户三轮实测 gcode）：常规混色 25m45s（133 次 toolchange，无 S70 降温 ✓）；渐变混色 49m49s（`enable_mixed_color_sublayer=1` 生效，267 次 toolchange = 133 层×2 子层，子层机制与 BambuStudio 源码分析完全一致）；对等机制下与 Orca（54m19s 开塔）相当或更优
+
+**遗留**：① 实机打印验证（133/267 次高频 toolchange 固件稳定性 + 子层表面质量）；② README.zh.md/README.en.md 全量版需同步本轮内容（README.md 双语精简版已更新）；③ 确认框 `filament_is_mixed` 虚拟槽过滤改进（v5.48.0 的 used_mm 筛选对此天然适配，但无 used_mm 元数据时走回退路径会多显示混色槽一行）；④ change_filament_gcode 可加 `{if}` 跳过初始头 PREEXTRUDE 小优化
 
 ### v5.48.0 (2026-10-08) — 修复 8+ 色工程耗材映射只显示前 4 槽（traps.md #164）
 

@@ -1270,3 +1270,17 @@
 **现象**：BambuStudio 工程配置 8 色耗材、打印实际使用 2/4/6/8 号色时，Device 标签页打印确认框的耗材映射只显示前 4 行（gcode 前 4 槽），第 6/8 号色（索引 5/7）无法映射也无法手动更改——槽位 4-7 的颜色被静默丢弃
 **根因**：webui.html `showPrintDialog`/`refreshMapStatus`/`doPrint` 三处把 gcode 逻辑槽位硬编码为 4（`for i<4` / `filamentMap=[0,1,2,3]`），而 BambuStudio 元数据（`filament_type`/`filament_colour`/`filament_used_mm`，分号分隔）按工程槽位数返回（8 槽工程返回 8 项）。索引 ≥4 的槽不渲染映射行、不参与自动匹配、也不进 `extruder_map_table`。数据链路本身没问题：`patchGcodeLayout()` 完整搬移 CONFIG_BLOCK 到文件末尾，Moonraker 能解析全部 8 项元数据；server.js 命令构造（`SET_PRINT_EXTRUDER_MAP` 逐项下发）对任意长度 mapTable 天然支持。另有两个连带 bug：①自动匹配对 unused 槽也分配物理槽位，抢占 used 槽的最佳颜色匹配；②mapTable 把前 4 槽（含 unused）全部下发，`SET_PRINT_USED_EXTRUDERS` 据此推导，未使用的物理头也被标记为 used
 **解决方案**（v5.48.0）：webui.html 引入动态槽位计算——`gCount = max(元数据三数组长度)`，`mapRowIdx` 按实际使用筛选（有 `filament_used_mm` 数据时只收 used>0 的槽；无用量数据回退收全部有 type 的槽）；`filamentMap` 按 `k%4` 初始化（物理 4 槽写死不变，U1 为 4 头机）；渲染/自动匹配/`refreshMapStatus`/`doPrint` 全部遍历 `mapRowIdx`。修复后 8 槽用 4 色场景渲染恰好 4 行映射（只含实际用到的槽），`SET_PRINT_USED_EXTRUDERS` 只标记真实使用的物理头。注意：桌面原生对话框路径（dialog.js）不做颜色映射（走 Klipper 默认映射），>4 槽 gcode 请在 Device 标签 WebUI 确认框操作
+
+---
+
+#165 ✅（已回滚，待后续以完整方案重做）
+**现象**：把 U1 machine profile 的 `nozzle_diameter` 从 `["0.4"]` 改为 `["0.4","0.4","0.4","0.4"]`（模仿 Snapmaker 官方 OrcaSlicer 的 4 挤出机定义），install.bat 安装后 BambuStudio 启动即闪退，无法进入程序
+**根因**：BambuStudio 2.9 的分层喷嘴架构（layered nozzle group）对多挤出机 machine 配置要求完整配套键——对照其自带的 H2C 双头机（`BBL/machine/Bambu Lab H2C 0.4 nozzle.json`）：`extruder_variant_list`、`printer_extruder_id`、`master_extruder_id`、`extruder_max_nozzle_count`、`deretract_speed_extruder_change`、`extruder_height_gap` 等。仅给 4 值 `nozzle_diameter` 而缺这些键，启动加载 profile 时崩溃。Orca 体系（同源代码）对第三方机器只需 nozzle_diameter 数组多值即可生效，Bambu 分支的机型架构检查更严——两体系不直接兼容，"最小改动"假设在 Bambu 2.9 上不成立
+**解决方案**：立即回滚 nozzle_diameter 为单值 `["0.4"]`（源文件 + 重跑 install.bat 恢复 Program Files）；后续重做 4 挤出机改造时，须以 H2C 变体 JSON 为模板抄全配套键（含 extruder_variant_list 等 Bambu 2.9 专有结构），并在改动后先做"BambuStudio 能否启动"冒烟测试再交付用户
+
+---
+
+#166 ✅
+**现象**：把 Snapmaker 官方 OrcaSlicer 20261003 版 `change_filament_gcode`（脚本版，含 `local move_z = 1.5;`、`if...endif`、字符串拼接）原样移植到 BambuStudio profile 后，切片报错"G-code 生成失败：Parsing error at line 8: Not a variable name — local move_z = 1.5"
+**根因**：BambuStudio 与 OrcaSlicer 的自定义 G-code 脚本引擎不同源不兼容——Orca 新脚本引擎支持 `local` 变量声明、自由格式 if/endif、字符串拼接输出；Bambu 只支持 Slic3r 系老式占位符替换（`{placeholder}`、`[variable]`、`{if}{else}{endif}` 条件，见其 H2C 模板），不识别 `local`。官方 Orca U1 的 toolchange 脚本不能原样照抄
+**解决方案**（2026-12-10）：用 Bambu 兼容语法重写核心温度策略——保持旧版已验证的结构（G91/G1 Z1.5/G90 + `M109 S{new_filament_temp} T{next_extruder}` + M400 + T + SM_PRINT_PREEXTRUDE_FILAMENT + M104 保温度），仅删除首行 `M104 S70 T{previous_extruder}`（降温旧头）实现官方"不降温"语义。by-object Z 抬升/PVA 限速等 Orca 脚本特性舍弃（by layer 主路径不受影响）。移植第三方切片器配置时须先核对脚本引擎兼容性，不能假定同源代码族的配置互通

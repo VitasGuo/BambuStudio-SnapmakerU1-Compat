@@ -1,4 +1,4 @@
-# Snapmaker U1 BambuStudio 兼容包 v5.48.0 / Snapmaker U1 BambuStudio Compatibility Pack v5.48.0
+# Snapmaker U1 BambuStudio 兼容包 v5.49.0 / Snapmaker U1 BambuStudio Compatibility Pack v5.49.0
 
 > **📖 完整版 / Full versions**：
 >
@@ -225,6 +225,15 @@ Securely connect to your home printer from anywhere — **your printer, your dat
 
 - **多色打印**：U1 的 4 工具头换色正常；确认框映射行按 gcode 实际使用的颜色动态生成（v5.48.0，支持 8+ 色工程），每槽位下拉可选 4 个物理槽位，多槽可映射同一物理头 / **Multi-color**: the U1's 4 tool heads work; mapping rows are generated dynamically from the colors actually used (v5.48.0, supports 8+ color projects); each slot's dropdown offers the 4 physical slots; multiple slots can map to one physical head
 
+- **混色/渐变打印**（v5.49.0，需 BambuStudio 2.5.3+）：BambuStudio 混色耗材在 U1 上完整可用——常规混色 = 整层交替（条纹效果）；勾选"渐变效果"后自动启用混色子层（每层拆 2-3 个薄子层叠色），可打印双色渐变（花瓶类效果）；U1 以"4 喷嘴架位"模式被识别（`extruder_max_nozzle_count=4`），toolchange 采用官方不降温策略（四头全程保温，切换零等温）/ **Color mixing & gradient** (v5.49.0, BambuStudio 2.5.3+): mixed filaments work fully on the U1 — normal mixing = whole-layer alternating (striped look); enabling "Gradient" auto-enables the mixed-color sublayer (each layer split into 2-3 thinner sublayers) for two-color gradients; the U1 is recognized as a 4-nozzle-rack machine with the official keep-warm toolchange (zero wait)
+
+- **⚠️ Bambu Studio 相对 OrcaSlicer 的局限**（v5.49.0 实测）：
+  1. **混色子层时间成本 ~2×**：渐变/子层模式每层走两遍截面路径——25m 的常规混色件渐变版约 50m，属叠色机制固有成本（Bambu AMS 机同理），非配置可优化 / **Sublayer mixing costs ~2× time** (each layer is traced twice) — inherent to layer-stacking, not tunable
+  2. **渐变仅支持双色**（三色混色无渐变）/ **Gradient is two-color only**
+  3. **自定义 G-code 脚本引擎不兼容 Orca**：Bambu 不支持 Orca 的 `local` 变量脚本语法，官方 Orca U1 配置更新（如 toolchange 脚本）不能直接照抄，需人工转换（traps.md #166）/ **Custom G-code script engines differ**: Bambu rejects Orca's `local` script syntax; official Orca U1 gcode config updates must be converted manually
+  4. **擦料塔默认开启**（与 Orca U1 官方行为一致）：U1 四头独立无偏移冲突，关闭擦料塔可省 ~20 分钟（工艺设置 → 擦料塔），但默认保持与 Orca 一致 / **Prime tower on by default** (matching Orca U1 official behavior); the U1's 4 independent heads don't need it — disabling saves ~20 min
+  5. **多喷嘴架构配置限制**：`nozzle_diameter` 数组多值（H2C 双头机式定义）会导致 BambuStudio 启动闪退（traps.md #165），第三方机器多喷嘴须走 H3C 式架位声明 / **Nozzle-array config crashes Studio** for non-BBL machines (traps.md #165); third-party multi-nozzle must use the H3C-style rack declaration
+
 - **⚠️ 设备面板直接打印限制**：U1 触摸面板直接打印 BambuStudio gcode 会提示"未识别的gcode类型"（闭源固件检查 `;TYPE:` 层标记）——用 WebUI 侧栏 **转换 / Convert** 标签页的 **G-code 转换** 转为 OrcaSlicer 兼容格式，或通过 WebUI 打印 / **⚠️ Device panel limitation**: printing BambuStudio gcode directly on the U1 touch panel shows "未识别的gcode类型" (the closed-source firmware checks `;TYPE:` markers) — use the **G-code Conversion** in the WebUI **Convert** tab, or print via WebUI
 
 ***
@@ -246,6 +255,8 @@ A：重新运行 `install.bat`。/ Re-run `install.bat`.
 ***
 
 ## 版本历史 / Version History
+
+- **v5.49.0** (2026-12-10) - **混色/渐变打印支持 + 4 喷嘴架位架构**：U1 以 H3C 式架构被 BambuStudio 识别为 4 喷嘴机（`extruder_max_nozzle_count`/`handle_hotend_as_extruder`/`enable_pre_heating`）；toolchange 换官方不降温策略（四头保温零等温，traps.md #166）；混色耗材（2.5.3+）与渐变曲线（2.7.1+）在 U1 完整可用；擦料塔默认对齐 Orca（开启）/ **Color mixing & gradient support + 4-nozzle rack architecture**: U1 recognized as a 4-nozzle machine via H3C-style keys; official keep-warm toolchange (traps.md #166); mixed filaments (2.5.3+) and gradient curves (2.7.1+) fully working; prime tower defaults aligned with Orca (on)
 
 - **v5.48.0** (2026-10-08) - 修复 8+ 色工程耗材映射只显示前 4 槽（traps.md #164）/ Fixed 8+ color filament mapping showing only the first 4 slots (traps.md #164)
 
