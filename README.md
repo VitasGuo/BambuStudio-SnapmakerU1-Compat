@@ -7,6 +7,8 @@
 > - [README.en.md](README.en.md)（English / Full English）
 >
 > - [traps.md](traps.md) / [traps.en.md](traps.en.md)（踩坑记录 / Pitfalls log）
+>
+> - [macos/README-macOS.md](macos/README-macOS.md)（macOS 非官方支持，仅限 BambuStudio 2.8.x / Unofficial macOS support, BambuStudio 2.8.x only）
 
 让 BambuStudio 支持 Snapmaker U1 打印机的切片配置与**原生级设备控制体验**（Bridge 服务器 + 原生打印确认对话框），支持局域网直连与 Tailscale 级联远程打印。
 Enables BambuStudio to slice for and print on the Snapmaker U1 with **native-level device control** (via the Bridge server + native print-confirm dialog), supporting LAN direct connection and Tailscale cascade remote printing.
@@ -15,7 +17,7 @@ Enables BambuStudio to slice for and print on the Snapmaker U1 with **native-lev
 
 ## 前置条件 / Prerequisites
 
-- **操作系统 / OS**：Windows 或 Linux / Windows or Linux
+- **操作系统 / OS**：Windows 或 Linux（macOS 非官方支持，仅限 BambuStudio 2.8.x，见 [macos/README-macOS.md](macos/README-macOS.md)）/ Windows or Linux (macOS is unofficial and works with BambuStudio 2.8.x only, see [macos/README-macOS.md](macos/README-macOS.md))
 
 - 已安装 **BambuStudio**（[官方下载](https://bambulab.com/en/download/bambu-studio)）/ **BambuStudio** installed ([official download](https://bambulab.com/en/download/bambu-studio))
 
@@ -57,6 +59,11 @@ The script automatically: detects the install path (AppImage/.deb/directory) →
 > For a permanent profiles install on AppImage: extract first (`./BambuStudio_*.AppImage --appimage-extract`), then point the script at `squashfs-root/`.
 
 Linux 路径（XDG）/ Linux paths (XDG)：Bridge 配置 `~/.config/BambuStudio-Bridge/` · Bridge 数据 `~/.local/share/BambuStudio-Bridge/` · BambuStudio 配置 `~/.config/BambuStudio/`
+
+#### macOS（非官方）/ macOS (Unofficial)
+
+不要在 macOS 上运行 `install.sh`（更不要用 `sudo`）。请使用 [`macos/`](macos/) 目录中的脚本：安装 profiles、登录时自动启动 Bridge（launchd）、打印机 IP 变化后自动找回。**仅限 BambuStudio 2.8.x**；02.09.02.62 点击 Print 会报 "Unknown C++ exception"。详见 [macos/README-macOS.md](macos/README-macOS.md)。
+Do not run `install.sh` on macOS (and never with `sudo`). Use the scripts in [`macos/`](macos/): they install the profiles, run the Bridge at login (launchd) and re-find the printer after an IP change. **BambuStudio 2.8.x only**: with 02.09.02.62, clicking Print shows "Unknown C++ exception". See [macos/README-macOS.md](macos/README-macOS.md).
 
 ### 第二步：在 BambuStudio 中添加打印机 / Step 2: Add the Printer in BambuStudio
 
